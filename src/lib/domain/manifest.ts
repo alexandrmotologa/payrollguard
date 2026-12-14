@@ -5,18 +5,26 @@ import type {
 } from "../storage/types";
 import { formatMoneyFromCents } from "./reconciler";
 
+/**
+ * Immutable disbursement manifest payload.
+ * Excludes mutable gateStatus and signoffs so HR Ops, Finance Controller,
+ * and final CSV/JSON exports all reference the exact same SHA-256 digest.
+ */
 export interface PreCloseManifestPayload {
   schemaVersion: "payrollguard.manifest.v1";
   batchId: string;
   batchName: string;
   periodLabel: string;
-  gateStatus: BatchReconciliationSummary["gateStatus"];
-  activeBlockersCount: number;
+  periodStartDate: string;
+  periodEndDate: string;
   policyDigestInput: {
     varianceThreshold: number;
+    reconciliationToleranceCents: number;
     prorataToleranceCents: number;
     oteCapMultiplier: number;
+    periodBusinessDaysMode: "auto" | "fixed";
     periodBusinessDays: number;
+    publicHolidays: string[];
   };
   releasedRows: Array<{
     employeeId: string;
@@ -37,10 +45,6 @@ export interface PreCloseManifestPayload {
     reason: string;
     decidedAt: string;
   }>;
-  signoffs: {
-    hrOps: PayrollBatch["hrSignoff"];
-    financeController: PayrollBatch["financeSignoff"];
-  };
 }
 
 export interface ComputedManifest {
@@ -93,21 +97,20 @@ export function buildManifestPayload(
     batchId: batch.id,
     batchName: batch.name,
     periodLabel: batch.periodLabel,
-    gateStatus: summary.gateStatus,
-    activeBlockersCount: summary.activeBlockersCount,
+    periodStartDate: batch.periodStartDate,
+    periodEndDate: batch.periodEndDate,
     policyDigestInput: {
       varianceThreshold: rules.varianceThreshold,
+      reconciliationToleranceCents: rules.reconciliationToleranceCents,
       prorataToleranceCents: rules.prorataToleranceCents,
       oteCapMultiplier: rules.oteCapMultiplier,
-      periodBusinessDays: rules.periodBusinessDays,
+      periodBusinessDaysMode: rules.periodBusinessDaysMode,
+      periodBusinessDays: summary.rows[0]?.periodBusinessDays ?? rules.periodBusinessDays,
+      publicHolidays: [...rules.publicHolidays].sort(),
     },
     releasedRows,
     heldRows,
     exceptionOverrides,
-    signoffs: {
-      hrOps: batch.hrSignoff,
-      financeController: batch.financeSignoff,
-    },
   };
 }
 
@@ -151,12 +154,12 @@ export function buildMarkdownAuditReport(
     `## Dual Sign-Off Checklist`,
     `- HR Ops Verification: ${
       batch.hrSignoff
-        ? `SIGNED by ${batch.hrSignoff.signerName} at ${batch.hrSignoff.signedAt}`
+        ? `SIGNED by ${batch.hrSignoff.signerName} at ${batch.hrSignoff.signedAt} (Digest: ${batch.hrSignoff.manifestSha256.slice(0, 16)}...)`
         : "PENDING"
     }`,
     `- Finance Controller Release: ${
       batch.financeSignoff
-        ? `SIGNED by ${batch.financeSignoff.signerName} at ${batch.financeSignoff.signedAt}`
+        ? `SIGNED by ${batch.financeSignoff.signerName} at ${batch.financeSignoff.signedAt} (Digest: ${batch.financeSignoff.manifestSha256.slice(0, 16)}...)`
         : "PENDING"
     }`,
     ``,

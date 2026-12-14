@@ -15,11 +15,48 @@ function AuditRulesForm({
   onSave: (rules: AuditRulesConfig) => void;
   onReset: () => void;
 }) {
-  const [form, setForm] = useState<AuditRulesConfig>(initialRules);
+  const [variancePct, setVariancePct] = useState(
+    String(Math.round(initialRules.varianceThreshold * 100))
+  );
+  const [warningPct, setWarningPct] = useState(
+    String(Math.round(initialRules.warningVarianceThreshold * 100))
+  );
+  const [reconciliationCents, setReconciliationCents] = useState(
+    String(initialRules.reconciliationToleranceCents)
+  );
+  const [prorataCents, setProrataCents] = useState(
+    String(initialRules.prorataToleranceCents)
+  );
+  const [oteMultiplier, setOteMultiplier] = useState(
+    String(initialRules.oteCapMultiplier)
+  );
+  const [overtimePct, setOvertimePct] = useState(
+    String(Math.round(initialRules.overtimeSpikeMultiplier * 100))
+  );
+  const [periodMode, setPeriodMode] = useState<"auto" | "fixed">(
+    initialRules.periodBusinessDaysMode
+  );
+  const [periodDays, setPeriodDays] = useState(
+    String(initialRules.periodBusinessDays)
+  );
   const [holidaysInput, setHolidaysInput] = useState(
     initialRules.publicHolidays.join(", ")
   );
+  const [fxUsd, setFxUsd] = useState(String(initialRules.fxRatesToEur.USD));
+  const [fxGbp, setFxGbp] = useState(String(initialRules.fxRatesToEur.GBP));
+  const [fxRon, setFxRon] = useState(String(initialRules.fxRatesToEur.RON));
+  const [defaultMaskIbans, setDefaultMaskIbans] = useState(
+    initialRules.defaultMaskIbans
+  );
   const [formError, setFormError] = useState<string | null>(null);
+
+  function parseNum(raw: string, label: string, min: number, max: number): number {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      throw new Error(`${label} must be between ${min} and ${max}.`);
+    }
+    return n;
+  }
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -37,17 +74,55 @@ function AuditRulesForm({
       }
     }
 
-    if (form.warningVarianceThreshold >= form.varianceThreshold) {
-      setFormError(
-        "Warning variance threshold must be strictly lower than the blocker variance threshold."
-      );
-      return;
-    }
+    try {
+      const varianceThreshold = parseNum(variancePct, "Net variance blocker (%)", 5, 30) / 100;
+      const warningVarianceThreshold =
+        parseNum(warningPct, "Moderate variance warning (%)", 2, 20) / 100;
 
-    onSave({
-      ...form,
-      publicHolidays: parsedHolidays,
-    });
+      if (warningVarianceThreshold >= varianceThreshold) {
+        setFormError(
+          "Warning variance threshold must be strictly lower than the blocker variance threshold."
+        );
+        return;
+      }
+
+      const reconciliationToleranceCents = Math.round(
+        parseNum(reconciliationCents, "Reconciliation event tolerance (cents)", 0, 10000)
+      );
+      const prorataToleranceCents = Math.round(
+        parseNum(prorataCents, "Pro-rata tolerance (cents)", 0, 5000)
+      );
+      const oteCapMultiplier = parseNum(oteMultiplier, "OTE commission cap multiplier", 1.0, 5.0);
+      const overtimeSpikeMultiplier =
+        parseNum(overtimePct, "Overtime spike warning (%)", 5, 100) / 100;
+      const periodBusinessDays = Math.round(
+        parseNum(periodDays, "Fixed period business days", 15, 25)
+      );
+      const usdRate = parseNum(fxUsd, "USD to EUR FX rate", 0.01, 10);
+      const gbpRate = parseNum(fxGbp, "GBP to EUR FX rate", 0.01, 10);
+      const ronRate = parseNum(fxRon, "RON to EUR FX rate", 0.01, 10);
+
+      onSave({
+        varianceThreshold,
+        warningVarianceThreshold,
+        reconciliationToleranceCents,
+        prorataToleranceCents,
+        oteCapMultiplier,
+        overtimeSpikeMultiplier,
+        periodBusinessDaysMode: periodMode,
+        periodBusinessDays,
+        publicHolidays: parsedHolidays,
+        fxRatesToEur: {
+          EUR: 1.0,
+          USD: usdRate,
+          GBP: gbpRate,
+          RON: ronRate,
+        },
+        defaultMaskIbans,
+      });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Invalid rule configuration.");
+    }
   }
 
   return (
@@ -69,14 +144,9 @@ function AuditRulesForm({
             min={5}
             max={30}
             step={1}
-            value={Math.round(form.varianceThreshold * 100)}
-            onChange={(e) =>
-              setForm((p) => ({
-                ...p,
-                varianceThreshold: Math.max(0.05, Math.min(0.3, Number(e.target.value) / 100)),
-              }))
-            }
-            className="mt-1.5 w-full rounded border border-[#CBD5E1] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
+            value={variancePct}
+            onChange={(e) => setVariancePct(e.target.value)}
+            className="mt-1.5 w-full rounded border border-[#64748B] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
           />
           <p className="mt-1 text-[11px] text-[#475569]">
             Range 5% to 30%. Default 15% without matching HR lifecycle event.
@@ -96,20 +166,34 @@ function AuditRulesForm({
             min={2}
             max={20}
             step={1}
-            value={Math.round(form.warningVarianceThreshold * 100)}
-            onChange={(e) =>
-              setForm((p) => ({
-                ...p,
-                warningVarianceThreshold: Math.max(
-                  0.02,
-                  Math.min(0.2, Number(e.target.value) / 100)
-                ),
-              }))
-            }
-            className="mt-1.5 w-full rounded border border-[#CBD5E1] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
+            value={warningPct}
+            onChange={(e) => setWarningPct(e.target.value)}
+            className="mt-1.5 w-full rounded border border-[#64748B] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
           />
           <p className="mt-1 text-[11px] text-[#475569]">
-            Flags rows between warning band and blocker threshold.
+            Range 2% to 20%. Flags rows below the blocker threshold.
+          </p>
+        </div>
+
+        <div>
+          <label
+            htmlFor="rule-reconcile-cents"
+            className="block text-xs font-semibold text-[#0F172A]"
+          >
+            Reconciliation Event Tolerance (Cents)
+          </label>
+          <input
+            id="rule-reconcile-cents"
+            type="number"
+            min={0}
+            max={10000}
+            step={10}
+            value={reconciliationCents}
+            onChange={(e) => setReconciliationCents(e.target.value)}
+            className="mt-1.5 w-full rounded border border-[#64748B] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
+          />
+          <p className="mt-1 text-[11px] text-[#475569]">
+            Default 100 cents (1.00 unit) tolerance when matching HR event delta.
           </p>
         </div>
 
@@ -126,20 +210,12 @@ function AuditRulesForm({
             min={0}
             max={5000}
             step={10}
-            value={form.prorataToleranceCents}
-            onChange={(e) =>
-              setForm((p) => ({
-                ...p,
-                prorataToleranceCents: Math.max(
-                  0,
-                  Math.min(5000, Math.round(Number(e.target.value)))
-                ),
-              }))
-            }
-            className="mt-1.5 w-full rounded border border-[#CBD5E1] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
+            value={prorataCents}
+            onChange={(e) => setProrataCents(e.target.value)}
+            className="mt-1.5 w-full rounded border border-[#64748B] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
           />
           <p className="mt-1 text-[11px] text-[#475569]">
-            Default 50 cents (0.50 currency units) rounding tolerance.
+            Default 50 cents (0.50 units) tolerance on pro-rata and gross sum checks.
           </p>
         </div>
 
@@ -156,14 +232,9 @@ function AuditRulesForm({
             min={1.0}
             max={5.0}
             step={0.1}
-            value={form.oteCapMultiplier}
-            onChange={(e) =>
-              setForm((p) => ({
-                ...p,
-                oteCapMultiplier: Math.max(1.0, Math.min(5.0, Number(e.target.value))),
-              }))
-            }
-            className="mt-1.5 w-full rounded border border-[#CBD5E1] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
+            value={oteMultiplier}
+            onChange={(e) => setOteMultiplier(e.target.value)}
+            className="mt-1.5 w-full rounded border border-[#64748B] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
           />
           <p className="mt-1 text-[11px] text-[#475569]">
             Emits Warning when sales commission exceeds multiplier times OTE quota.
@@ -183,20 +254,35 @@ function AuditRulesForm({
             min={5}
             max={100}
             step={1}
-            value={Math.round(form.overtimeSpikeMultiplier * 100)}
-            onChange={(e) =>
-              setForm((p) => ({
-                ...p,
-                overtimeSpikeMultiplier: Math.max(
-                  0.05,
-                  Math.min(1.0, Number(e.target.value) / 100)
-                ),
-              }))
-            }
-            className="mt-1.5 w-full rounded border border-[#CBD5E1] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
+            value={overtimePct}
+            onChange={(e) => setOvertimePct(e.target.value)}
+            className="mt-1.5 w-full rounded border border-[#64748B] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
           />
           <p className="mt-1 text-[11px] text-[#475569]">
             Flags overtime exceeding this percentage of contract base without an OVERTIME event.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 border-t border-[#E2E8F0] pt-4 md:grid-cols-2 lg:grid-cols-3">
+        <div>
+          <label
+            htmlFor="rule-period-mode"
+            className="block text-xs font-semibold text-[#0F172A]"
+          >
+            Period Business Days Calculation
+          </label>
+          <select
+            id="rule-period-mode"
+            value={periodMode}
+            onChange={(e) => setPeriodMode(e.target.value as "auto" | "fixed")}
+            className="mt-1.5 w-full rounded border border-[#64748B] bg-white px-3 py-2 text-xs text-[#0F172A]"
+          >
+            <option value="auto">Auto (Batch Calendar Minus Holidays)</option>
+            <option value="fixed">Fixed Denominator Override</option>
+          </select>
+          <p className="mt-1 text-[11px] text-[#475569]">
+            Auto adjusts both numerator and denominator when public holidays apply.
           </p>
         </div>
 
@@ -205,7 +291,7 @@ function AuditRulesForm({
             htmlFor="rule-business-days"
             className="block text-xs font-semibold text-[#0F172A]"
           >
-            Period Business Days
+            Fixed Period Business Days
           </label>
           <input
             id="rule-business-days"
@@ -213,21 +299,34 @@ function AuditRulesForm({
             min={15}
             max={25}
             step={1}
-            value={form.periodBusinessDays}
-            onChange={(e) =>
-              setForm((p) => ({
-                ...p,
-                periodBusinessDays: Math.max(
-                  15,
-                  Math.min(25, Math.round(Number(e.target.value)))
-                ),
-              }))
-            }
-            className="mt-1.5 w-full rounded border border-[#CBD5E1] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A]"
+            disabled={periodMode === "auto"}
+            value={periodDays}
+            onChange={(e) => setPeriodDays(e.target.value)}
+            className="mt-1.5 w-full rounded border border-[#64748B] px-3 py-2 font-mono text-xs tabular-nums text-[#0F172A] disabled:bg-[#F1F5F9] disabled:text-[#64748B]"
           />
           <p className="mt-1 text-[11px] text-[#475569]">
-            Denominator for mid-month joiner/exit pro-rata and unpaid leave formulas.
+            Active only when Fixed Denominator Override is selected (15 to 25).
           </p>
+        </div>
+
+        <div className="flex items-center justify-between rounded border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
+          <div>
+            <p className="text-xs font-semibold text-[#0F172A]">Default IBAN Masking</p>
+            <p className="text-[11px] text-[#475569]">
+              Masks middle IBAN characters in UI tables.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDefaultMaskIbans((v) => !v)}
+            className={`no-wrap-control rounded border px-3 py-1.5 text-xs font-semibold ${
+              defaultMaskIbans
+                ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1E40AF]"
+                : "border-[#64748B] bg-white text-[#334155]"
+            }`}
+          >
+            {defaultMaskIbans ? "Masked" : "Full IBAN"}
+          </button>
         </div>
       </div>
 
@@ -245,7 +344,7 @@ function AuditRulesForm({
             value={holidaysInput}
             onChange={(e) => setHolidaysInput(e.target.value)}
             placeholder="2026-09-15, 2026-12-25"
-            className="mt-1.5 w-full rounded border border-[#CBD5E1] px-3 py-2 font-mono text-xs text-[#0F172A]"
+            className="mt-1.5 w-full rounded border border-[#64748B] px-3 py-2 font-mono text-xs text-[#0F172A]"
           />
         </div>
 
@@ -254,33 +353,48 @@ function AuditRulesForm({
             FX Normalization Rates to EUR (Batch KPI Summary)
           </p>
           <div className="mt-1.5 grid grid-cols-3 gap-2">
-            {(["USD", "GBP", "RON"] as const).map((ccy) => (
-              <div key={ccy}>
-                <label
-                  htmlFor={`fx-${ccy}`}
-                  className="block font-mono text-[11px] text-[#475569]"
-                >
-                  1 {ccy} to EUR
-                </label>
-                <input
-                  id={`fx-${ccy}`}
-                  type="number"
-                  step="0.001"
-                  min="0.01"
-                  value={form.fxRatesToEur[ccy]}
-                  onChange={(e) =>
-                    setForm((p) => ({
-                      ...p,
-                      fxRatesToEur: {
-                        ...p.fxRatesToEur,
-                        [ccy]: Math.max(0.01, Number(e.target.value)),
-                      },
-                    }))
-                  }
-                  className="mt-1 w-full rounded border border-[#CBD5E1] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[#0F172A]"
-                />
-              </div>
-            ))}
+            <div>
+              <label htmlFor="fx-USD" className="block font-mono text-[11px] text-[#475569]">
+                1 USD to EUR
+              </label>
+              <input
+                id="fx-USD"
+                type="number"
+                step="0.001"
+                min="0.01"
+                value={fxUsd}
+                onChange={(e) => setFxUsd(e.target.value)}
+                className="mt-1 w-full rounded border border-[#64748B] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[#0F172A]"
+              />
+            </div>
+            <div>
+              <label htmlFor="fx-GBP" className="block font-mono text-[11px] text-[#475569]">
+                1 GBP to EUR
+              </label>
+              <input
+                id="fx-GBP"
+                type="number"
+                step="0.001"
+                min="0.01"
+                value={fxGbp}
+                onChange={(e) => setFxGbp(e.target.value)}
+                className="mt-1 w-full rounded border border-[#64748B] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[#0F172A]"
+              />
+            </div>
+            <div>
+              <label htmlFor="fx-RON" className="block font-mono text-[11px] text-[#475569]">
+                1 RON to EUR
+              </label>
+              <input
+                id="fx-RON"
+                type="number"
+                step="0.001"
+                min="0.01"
+                value={fxRon}
+                onChange={(e) => setFxRon(e.target.value)}
+                className="mt-1 w-full rounded border border-[#64748B] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[#0F172A]"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -298,7 +412,7 @@ function AuditRulesForm({
         <button
           type="button"
           onClick={onReset}
-          className="no-wrap-control inline-flex items-center gap-1.5 rounded border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC]"
+          className="no-wrap-control inline-flex items-center gap-1.5 rounded border border-[#64748B] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC]"
         >
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Reset Policy Defaults</span>

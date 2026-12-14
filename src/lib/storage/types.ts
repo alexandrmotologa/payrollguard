@@ -91,6 +91,7 @@ export const AuditRulesConfigSchema = z.object({
   prorataToleranceCents: z.number().int().min(0).max(5000).default(50),
   oteCapMultiplier: z.number().min(1.0).max(5.0).default(1.5),
   overtimeSpikeMultiplier: z.number().min(0.05).max(1.0).default(0.25),
+  periodBusinessDaysMode: z.enum(["auto", "fixed"]).default("auto"),
   periodBusinessDays: z.number().int().min(15).max(25).default(22),
   publicHolidays: z.array(z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/)).default([]),
   fxRatesToEur: z

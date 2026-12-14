@@ -82,10 +82,17 @@ export function parseAmountToCents(raw: string | undefined, defaultValue = 0): n
   if (!raw || raw.trim() === "") return defaultValue;
   let cleaned = raw.trim().replace(/[€$£\s]/g, "").replace(/\b(EUR|USD|GBP|RON)\b/gi, "");
 
-  // Support European decimal comma when no dot exists, e.g. "4500,50"
-  if (/^-?\d+,\d{1,2}$/.test(cleaned)) {
+  if (/^-?\d{1,3}(\.\d{3})+,\d{1,2}$/.test(cleaned)) {
+    // European thousands dot + decimal comma, e.g. "4.500,50"
+    cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+  } else if (/^-?\d+,\d{1,2}$/.test(cleaned)) {
+    // European decimal comma without thousands dot, e.g. "4500,50"
     cleaned = cleaned.replace(",", ".");
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    // European thousands dot without decimals, e.g. "4.500"
+    cleaned = cleaned.replace(/\./g, "");
   } else {
+    // Standard decimal dot with optional thousands commas, e.g. "4,500.50"
     cleaned = cleaned.replace(/,/g, "");
   }
 
@@ -174,6 +181,7 @@ export function parsePayrollLedgerCsv(rawText: string): PayrollLedgerRow[] {
   }
 
   const rows: PayrollLedgerRow[] = [];
+  const seenEmployeeIds = new Set<string>();
   for (let i = 1; i < matrix.length; i++) {
     const cells = matrix[i];
     const employeeId = pickCell(cells, headerIndex, ["employeeid", "empid", "id"]);
@@ -181,6 +189,10 @@ export function parsePayrollLedgerCsv(rawText: string): PayrollLedgerRow[] {
     if (!employeeId || !fullName) {
       throw new Error(`Row ${i + 1}: 'employeeId' and 'fullName' are required.`);
     }
+    if (seenEmployeeIds.has(employeeId)) {
+      throw new Error(`Row ${i + 1}: duplicate employeeId '${employeeId}' in payroll CSV.`);
+    }
+    seenEmployeeIds.add(employeeId);
 
     const contractBaseCents = parseAmountToCents(
       pickCell(cells, headerIndex, ["contractbase", "contractsalary", "basesalary", "contractbaseeur"]),

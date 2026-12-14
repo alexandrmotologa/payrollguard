@@ -89,7 +89,14 @@ export function reconcilePayrollBatch(
     rules.publicHolidays
   );
   const periodBusinessDays =
-    rules.periodBusinessDays > 0 ? rules.periodBusinessDays : Math.max(1, computedPeriodDays);
+    rules.periodBusinessDaysMode === "fixed" && rules.periodBusinessDays > 0
+      ? rules.periodBusinessDays
+      : Math.max(1, computedPeriodDays);
+
+  const employeeIdCounts = new Map<string, number>();
+  for (const row of batch.currentRows) {
+    employeeIdCounts.set(row.employeeId, (employeeIdCounts.get(row.employeeId) ?? 0) + 1);
+  }
 
   // Pre-group payable rows by normalized IBAN for Rule 2 collision detection
   const ibanGroups = new Map<string, PayrollLedgerRow[]>();
@@ -177,6 +184,32 @@ export function reconcilePayrollBatch(
         expectedCents: row.grossCents,
         actualCents: row.netCents,
         deltaCents: row.netCents - row.grossCents,
+      });
+    }
+    const componentSumCents =
+      row.basePaidCents + row.bonusCents + row.overtimeCents + row.commissionCents;
+    if (Math.abs(row.grossCents - componentSumCents) > rules.prorataToleranceCents) {
+      findings.push({
+        id: `${row.employeeId}-R6-GROSS`,
+        ruleCode: "BLOCKER_INVALID_TAX_OR_NET",
+        severity: "BLOCKER",
+        title: "Gross pay does not match component sum",
+        detail: `Gross (${formatMoneyFromCents(row.grossCents, row.currency)}) differs from base + bonus + overtime + commission (${formatMoneyFromCents(componentSumCents, row.currency)}).`,
+        expectedCents: componentSumCents,
+        actualCents: row.grossCents,
+        deltaCents: row.grossCents - componentSumCents,
+      });
+    }
+    if ((employeeIdCounts.get(row.employeeId) ?? 0) > 1) {
+      findings.push({
+        id: `${row.employeeId}-R6-DUPID`,
+        ruleCode: "BLOCKER_INVALID_TAX_OR_NET",
+        severity: "BLOCKER",
+        title: "Duplicate employee ID in batch",
+        detail: `Employee ID '${row.employeeId}' appears multiple times in the current close ledger.`,
+        expectedCents: null,
+        actualCents: null,
+        deltaCents: null,
       });
     }
     if (isPayable && (!iban.isPresent || !iban.isFormatValid || !iban.isChecksumValid)) {
@@ -331,11 +364,25 @@ export function reconcilePayrollBatch(
           deltaCents: netDeltaCents,
         });
       } else if (prior && netDeltaRatio > rules.varianceThreshold) {
+        const expectedBaseAdjustmentDelta =
+          expectedBaseCents !== null ? expectedBaseCents - prior.basePaidCents : 0;
+        const nonUnpaidEventDelta = explainingEvents
+          .filter((e) => e.eventType !== "UNPAID_LEAVE")
+          .reduce((sum, e) => sum + e.expectedDeltaCents, 0);
+        const combinedBaseAndEventDelta =
+          expectedBaseCents !== null
+            ? expectedBaseAdjustmentDelta + nonUnpaidEventDelta
+            : totalExpectedEventDelta;
+
         const hasReconcilingEvent =
           explainingEvents.length > 0 &&
-          (Math.abs(grossDeltaCents - totalExpectedEventDelta) <= rules.reconciliationToleranceCents ||
-            Math.abs(netDeltaCents - totalExpectedEventDelta) <= rules.reconciliationToleranceCents ||
-            (joinedMidPeriod || exitedMidPeriod || totalUnpaidDays > 0));
+          (Math.abs(grossDeltaCents - totalExpectedEventDelta) <=
+            rules.reconciliationToleranceCents ||
+            Math.abs(netDeltaCents - totalExpectedEventDelta) <=
+              rules.reconciliationToleranceCents ||
+            (expectedBaseCents !== null &&
+              Math.abs(grossDeltaCents - combinedBaseAndEventDelta) <=
+                rules.reconciliationToleranceCents));
 
         if (!hasReconcilingEvent) {
           const pct = (netDeltaRatio * 100).toFixed(1);

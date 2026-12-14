@@ -13,6 +13,7 @@ export const DEFAULT_AUDIT_RULES: AuditRulesConfig = {
   prorataToleranceCents: 50,
   oteCapMultiplier: 1.5,
   overtimeSpikeMultiplier: 0.25,
+  periodBusinessDaysMode: "auto",
   periodBusinessDays: 22,
   publicHolidays: [],
   fxRatesToEur: {
@@ -506,17 +507,17 @@ export function createSeedWorkspace(): PayrollGuardWorkspace {
       signerName: "Ana Moldovan",
       signedAt: "2026-08-28T14:20:00.000Z",
       notes: "All joiner and leave schedules reconciled against HRIS.",
-      manifestSha256: "verified-august-clean-close",
+      manifestSha256: "1961f0a5f1a55506f840222646557f41c14f2269f50865f89a371172584cfd42",
     },
     financeSignoff: {
       role: "FINANCE_CONTROLLER",
       signerName: "Noah Van Dijk",
       signedAt: "2026-08-28T16:05:00.000Z",
       notes: "Zero blockers, SEPA & Faster Payments batch released.",
-      manifestSha256: "verified-august-clean-close",
+      manifestSha256: "1961f0a5f1a55506f840222646557f41c14f2269f50865f89a371172584cfd42",
     },
     aiBrief: null,
-    manifestSha256: null,
+    manifestSha256: "1961f0a5f1a55506f840222646557f41c14f2269f50865f89a371172584cfd42",
   };
 
   return {

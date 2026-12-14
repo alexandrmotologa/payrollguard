@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   Copy,
   FileCheck2,
@@ -43,12 +44,32 @@ export default function CommandCenterPage() {
     notify,
   } = usePayrollGuard();
 
+  const [masterFilter, setMasterFilter] = useState<"ALL_FLAGGED" | "UNRESOLVED_BLOCKERS">(
+    "ALL_FLAGGED"
+  );
+
+  const unresolvedBlockers = useMemo(
+    () =>
+      summary.rows.filter(
+        (r) =>
+          r.highestSeverity === "BLOCKER" &&
+          r.decision?.status !== "HOLD_FROM_BATCH" &&
+          r.decision?.status !== "APPROVED_EXCEPTION"
+      ),
+    [summary.rows]
+  );
+
   const anomalyRows = useMemo(() => {
     const flagged = summary.rows.filter(
       (r) => r.findings.length > 0 || r.decision !== null
     );
-    const list = flagged.length > 0 ? flagged : summary.rows;
-    return [...list].sort((a, b) => {
+    const baseList =
+      masterFilter === "UNRESOLVED_BLOCKERS"
+        ? unresolvedBlockers
+        : flagged.length > 0
+          ? flagged
+          : summary.rows;
+    return [...baseList].sort((a, b) => {
       const rank = (r: ReconciledEmployeeResult) => {
         if (r.releaseDisposition === "BLOCKED") return 0;
         if (r.highestSeverity === "WARNING" && !r.decision) return 1;
@@ -58,7 +79,7 @@ export default function CommandCenterPage() {
       };
       return rank(a) - rank(b) || a.employeeId.localeCompare(b.employeeId);
     });
-  }, [summary.rows]);
+  }, [summary.rows, masterFilter, unresolvedBlockers]);
 
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(
     anomalyRows[0]?.employeeId ?? ""
@@ -72,6 +93,16 @@ export default function CommandCenterPage() {
       null,
     [anomalyRows, selectedEmployeeId]
   );
+
+  function handleJumpToNextBlocker() {
+    if (unresolvedBlockers.length === 0) return;
+    const currentIdx = unresolvedBlockers.findIndex(
+      (r) => r.employeeId === selectedRow?.employeeId
+    );
+    const nextRow =
+      unresolvedBlockers[(currentIdx + 1) % unresolvedBlockers.length];
+    if (nextRow) setSelectedEmployeeId(nextRow.employeeId);
+  }
 
   async function handleCopySha() {
     try {
@@ -173,17 +204,54 @@ export default function CommandCenterPage() {
         className="rounded-md border border-[#CBD5E1] bg-white shadow-xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] px-4 py-3">
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             <h1 id="master-detail-heading" className="text-base font-semibold text-[#0F172A]">
               Critical Anomalies & IBAN Collisions
             </h1>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMasterFilter("ALL_FLAGGED")}
+                className={`no-wrap-control rounded border px-2.5 py-1 text-xs font-semibold ${
+                  masterFilter === "ALL_FLAGGED"
+                    ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
+                    : "border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:bg-[#F1F5F9]"
+                }`}
+              >
+                All Flagged
+              </button>
+              <button
+                type="button"
+                onClick={() => setMasterFilter("UNRESOLVED_BLOCKERS")}
+                className={`no-wrap-control rounded border px-2.5 py-1 text-xs font-semibold ${
+                  masterFilter === "UNRESOLVED_BLOCKERS"
+                    ? "border-[#B91C1C] bg-[#B91C1C] text-white"
+                    : "border-[#CBD5E1] bg-[#F8FAFC] text-[#334155] hover:bg-[#F1F5F9]"
+                }`}
+              >
+                Unresolved Blockers ({unresolvedBlockers.length})
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-[#475569]">
-            <span>{summary.blockedCount} blocked</span>
-            <span>/</span>
-            <span>{summary.heldCount} held</span>
-            <span>/</span>
-            <span>{summary.releasedCount} released</span>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-[#475569]">
+              <span>{summary.blockedCount} blocked</span>
+              <span>/</span>
+              <span>{summary.heldCount} held</span>
+              <span>/</span>
+              <span>{summary.releasedCount} released</span>
+            </div>
+            {unresolvedBlockers.length > 0 ? (
+              <button
+                type="button"
+                onClick={handleJumpToNextBlocker}
+                className="no-wrap-control inline-flex items-center gap-1 rounded border border-[#1D4ED8] bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#1E40AF] hover:bg-[#DBEAFE]"
+              >
+                <span>Next Blocker</span>
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -349,6 +417,32 @@ export default function CommandCenterPage() {
                     </p>
                   </div>
                 </div>
+
+                {selectedRow.expectedBaseCents !== null ||
+                selectedRow.workedBusinessDays !== selectedRow.periodBusinessDays ? (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+                      <p className="text-[11px] font-medium text-[#475569]">Worked / Period Days</p>
+                      <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+                        {selectedRow.workedBusinessDays} / {selectedRow.periodBusinessDays} business days
+                      </p>
+                    </div>
+                    <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+                      <p className="text-[11px] font-medium text-[#475569]">Expected Base</p>
+                      <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+                        {selectedRow.expectedBaseCents !== null
+                          ? formatMoneyFromCents(selectedRow.expectedBaseCents, selectedRow.currency)
+                          : formatMoneyFromCents(selectedRow.current.contractBaseCents, selectedRow.currency)}
+                      </p>
+                    </div>
+                    <div className="rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+                      <p className="text-[11px] font-medium text-[#475569]">Paid Base</p>
+                      <p className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+                        {formatMoneyFromCents(selectedRow.current.basePaidCents, selectedRow.currency)}
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
 
                 {/* Triggered Findings */}
                 <div className="space-y-2">

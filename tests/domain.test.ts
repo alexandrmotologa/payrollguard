@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createSeedWorkspace, DEFAULT_AUDIT_RULES } from "@/lib/data/seed";
 import {
   neutralizeCsvCell,
+  parseAmountToCents,
   parseHrEventsCsv,
   parsePayrollLedgerCsv,
   serializePaymentReadyCsv,
@@ -135,12 +136,15 @@ describe("Deterministic 7-rule payroll reconciliation engine", () => {
     expect(csv).not.toContain("EMP-1002");
   });
 
-  it("recognizes August Clean Close as SEALED with zero blockers", () => {
+  it("recognizes August Clean Close as SEALED with zero blockers and matching SHA-256", async () => {
     const ws = createSeedWorkspace();
     const aug = ws.batches[1];
     const summary = reconcilePayrollBatch(aug, ws.rules);
+    const manifest = await generatePreCloseManifest(aug, summary, ws.rules);
     expect(summary.activeBlockersCount).toBe(0);
     expect(summary.gateStatus).toBe("SEALED");
+    expect(aug.hrSignoff?.manifestSha256).toBe(manifest.sha256);
+    expect(aug.financeSignoff?.manifestSha256).toBe(manifest.sha256);
   });
 });
 
@@ -170,5 +174,50 @@ describe("RFC-4180 CSV parser and formula-injection neutralization", () => {
     expect(neutralizeCsvCell("+1+1")).toBe(`"'+1+1"`);
     expect(neutralizeCsvCell("@SUM(A1:A2)")).toBe(`"'@SUM(A1:A2)"`);
     expect(neutralizeCsvCell("Normal Name")).toBe("Normal Name");
+  });
+
+  it("parses European thousands-dot and decimal-comma numbers accurately and rejects duplicate employeeId", () => {
+    expect(parseAmountToCents("4.500,50")).toBe(450050);
+    expect(parseAmountToCents("4.500")).toBe(450000);
+    expect(parseAmountToCents("4500,50")).toBe(450050);
+    expect(parseAmountToCents("4,500.50")).toBe(450050);
+
+    const dupCsv =
+      "employeeId,fullName,department,currency,contractBase,basePaid,gross,net,iban,taxId\n" +
+      "E-1,Alice,Eng,EUR,5000,5000,5000,3300,DE62370400440532013001,DE-12345\n" +
+      "E-1,Alice Dup,Eng,EUR,5000,5000,5000,3300,DE62370400440532013001,DE-12345\n";
+    expect(() => parsePayrollLedgerCsv(dupCsv)).toThrow(/duplicate employeeId/i);
+  });
+});
+
+describe("Audit hardening: Rule 1 no-bypass, Rule 6 gross sum, and public holiday auto-denominator", () => {
+  it("flags unexplained bonus even when employee also has UNPAID_LEAVE, and flags gross component mismatch", () => {
+    const ws = createSeedWorkspace();
+    const sept = structuredClone(ws.batches[0]);
+    // Give EMP-1004 (who has UNPAID_LEAVE) a huge unexplained bonus AND corrupt gross sum
+    const emp1004 = sept.currentRows.find((r) => r.employeeId === "EMP-1004")!;
+    emp1004.bonusCents = 800000;
+    emp1004.grossCents = 2200000; // component sum is 1,100,000 + 800,000 = 1,900,000
+    emp1004.netCents = 1300000;
+
+    const summary = reconcilePayrollBatch(sept, ws.rules);
+    const res1004 = summary.rows.find((r) => r.employeeId === "EMP-1004")!;
+    const codes = res1004.findings.map((f) => f.ruleCode);
+    expect(codes).toContain("BLOCKER_MISSING_UNPAID_DEDUCTION");
+    expect(codes).toContain("BLOCKER_UNEXPLAINED_VARIANCE");
+    expect(codes).toContain("BLOCKER_INVALID_TAX_OR_NET");
+  });
+
+  it("updates both numerator and denominator in auto mode when publicHolidays are added", () => {
+    const ws = createSeedWorkspace();
+    const rulesWithHoliday = {
+      ...ws.rules,
+      periodBusinessDaysMode: "auto" as const,
+      publicHolidays: ["2026-09-15"],
+    };
+    const summary = reconcilePayrollBatch(ws.batches[0], rulesWithHoliday);
+    const joiner = summary.rows.find((r) => r.employeeId === "EMP-1009")!;
+    expect(joiner.periodBusinessDays).toBe(21);
+    expect(joiner.workedBusinessDays).toBe(14);
   });
 });

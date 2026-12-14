@@ -171,12 +171,13 @@ export function applyRulesUpdate(
     ...workspace,
     version: workspace.version + 1,
     rules,
+    maskIbans: rules.defaultMaskIbans,
     batches,
     auditLog: appendAudit(workspace, {
       actor: "Finance Policy Admin",
       action: "RULES_UPDATED",
       targetId: workspace.activeBatchId,
-      detail: `Updated thresholds: variance ${(rules.varianceThreshold * 100).toFixed(0)}%, pro-rata tolerance ${(rules.prorataToleranceCents / 100).toFixed(2)}, OTE cap ${rules.oteCapMultiplier}x, period ${rules.periodBusinessDays} business days.`,
+      detail: `Updated thresholds: variance ${(rules.varianceThreshold * 100).toFixed(0)}%, reconciliation tolerance ${(rules.reconciliationToleranceCents / 100).toFixed(2)}, pro-rata tolerance ${(rules.prorataToleranceCents / 100).toFixed(2)}, OTE cap ${rules.oteCapMultiplier}x, period mode ${rules.periodBusinessDaysMode} (${rules.periodBusinessDays} days).`,
     }),
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildDeterministicBatchExplanation } from "@/lib/ai/fallback";
 import { enforceAiRateLimit } from "@/lib/ai/rate-limit";
 import { createSeedWorkspace } from "@/lib/data/seed";
+import { generatePreCloseManifest } from "@/lib/domain/manifest";
 import { reconcilePayrollBatch } from "@/lib/domain/reconciler";
 import { applyRowDecision, applySignOff } from "@/lib/storage/local-store";
 import { assertSafeOutboundUrl, isDisallowedIpAddress } from "@/lib/utils/security";
@@ -93,5 +94,44 @@ describe("Human gate decision validation & sign-off invalidation", () => {
     });
     expect(mutatedAug.batches[1].hrSignoff).toBeNull();
     expect(mutatedAug.batches[1].financeSignoff).toBeNull();
+  });
+
+  it("keeps manifest SHA-256 identical across HR Ops sign-off, Finance Controller sign-off, and final seal", async () => {
+    const ws = createSeedWorkspace();
+    const aug = ws.batches[1];
+    const cleanAugWs = {
+      ...ws,
+      batches: ws.batches.map((b) =>
+        b.id === aug.id
+          ? { ...b, hrSignoff: null, financeSignoff: null, manifestSha256: null }
+          : b
+      ),
+    };
+
+    const s0 = reconcilePayrollBatch(cleanAugWs.batches[1], cleanAugWs.rules);
+    const m0 = await generatePreCloseManifest(cleanAugWs.batches[1], s0, cleanAugWs.rules);
+
+    const afterHr = applySignOff(cleanAugWs, aug.id, {
+      role: "HR_OPS",
+      signerName: "Ana Moldovan",
+      notes: "HRIS verified",
+      manifestSha256: m0.sha256,
+    });
+    const s1 = reconcilePayrollBatch(afterHr.batches[1], afterHr.rules);
+    const m1 = await generatePreCloseManifest(afterHr.batches[1], s1, afterHr.rules);
+    expect(m1.sha256).toBe(m0.sha256);
+
+    const afterFin = applySignOff(afterHr, aug.id, {
+      role: "FINANCE_CONTROLLER",
+      signerName: "Noah Van Dijk",
+      notes: "Treasury release approved",
+      manifestSha256: m1.sha256,
+    });
+    const s2 = reconcilePayrollBatch(afterFin.batches[1], afterFin.rules);
+    const m2 = await generatePreCloseManifest(afterFin.batches[1], s2, afterFin.rules);
+    expect(m2.sha256).toBe(m0.sha256);
+    expect(afterFin.batches[1].hrSignoff?.manifestSha256).toBe(m2.sha256);
+    expect(afterFin.batches[1].financeSignoff?.manifestSha256).toBe(m2.sha256);
+    expect(afterFin.batches[1].manifestSha256).toBe(m2.sha256);
   });
 });

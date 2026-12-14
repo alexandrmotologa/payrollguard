@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSeedWorkspace } from "@/lib/data/seed";
+import { generatePreCloseManifest } from "@/lib/domain/manifest";
+import { reconcilePayrollBatch } from "@/lib/domain/reconciler";
 import {
   isSupabaseConfigured,
   loadWorkspaceFromSupabase,
@@ -59,6 +61,36 @@ export async function PUT(req: NextRequest) {
       },
       { status: 400 }
     );
+  }
+
+  // Server-side integrity check: reject or disallow invalid sign-offs on locked batches
+  for (const batch of parsed.data.batches) {
+    const hasAnySignoff = Boolean(batch.hrSignoff || batch.financeSignoff || batch.manifestSha256);
+    if (!hasAnySignoff) continue;
+
+    const summary = reconcilePayrollBatch(batch, parsed.data.rules);
+    if (summary.activeBlockersCount > 0 || summary.releasedCount === 0) {
+      return NextResponse.json(
+        {
+          error: `Integrity error on batch '${batch.id}': sign-offs are disallowed while ${summary.activeBlockersCount} active blocker(s) remain or zero rows are released.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const manifest = await generatePreCloseManifest(batch, summary, parsed.data.rules);
+    if (
+      (batch.hrSignoff && batch.hrSignoff.manifestSha256 !== manifest.sha256) ||
+      (batch.financeSignoff && batch.financeSignoff.manifestSha256 !== manifest.sha256) ||
+      (batch.manifestSha256 && batch.manifestSha256 !== manifest.sha256)
+    ) {
+      return NextResponse.json(
+        {
+          error: `Integrity error on batch '${batch.id}': sign-off SHA-256 digest does not match current canonical ledger.`,
+        },
+        { status: 400 }
+      );
+    }
   }
 
   if (!isSupabaseConfigured()) {

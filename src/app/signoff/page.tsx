@@ -98,7 +98,19 @@ export default function SignOffAndExportPage() {
     );
     triggerBrowserDownload(
       `${activeBatch.id}-manifest.json`,
-      JSON.stringify({ sha256: manifest.sha256, manifest: manifest.payload }, null, 2),
+      JSON.stringify(
+        {
+          sha256: manifest.sha256,
+          gateStatus: summary.gateStatus,
+          signoffs: {
+            hrOps: activeBatch.hrSignoff,
+            financeController: activeBatch.financeSignoff,
+          },
+          manifest: manifest.payload,
+        },
+        null,
+        2
+      ),
       "application/json;charset=utf-8"
     );
     notify("success", "Manifest JSON downloaded", `SHA-256: ${manifest.sha256.slice(0, 16)}...`);
@@ -237,7 +249,9 @@ export default function SignOffAndExportPage() {
             {activeBatch.hrSignoff ? (
               <p className="font-mono text-[11px] text-[#065F46]">
                 Signed by {activeBatch.hrSignoff.signerName} at{" "}
-                {activeBatch.hrSignoff.signedAt.slice(0, 19).replace("T", " ")} UTC
+                {activeBatch.hrSignoff.signedAt.slice(0, 19).replace("T", " ")} UTC (Digest{" "}
+                {activeBatch.hrSignoff.manifestSha256 === liveSha256 ? "matches" : "stale"}:{" "}
+                {activeBatch.hrSignoff.manifestSha256.slice(0, 12)}...)
               </p>
             ) : null}
             <button
@@ -296,7 +310,9 @@ export default function SignOffAndExportPage() {
             {activeBatch.financeSignoff ? (
               <p className="font-mono text-[11px] text-[#065F46]">
                 Signed by {activeBatch.financeSignoff.signerName} at{" "}
-                {activeBatch.financeSignoff.signedAt.slice(0, 19).replace("T", " ")} UTC
+                {activeBatch.financeSignoff.signedAt.slice(0, 19).replace("T", " ")} UTC (Digest{" "}
+                {activeBatch.financeSignoff.manifestSha256 === liveSha256 ? "matches" : "stale"}:{" "}
+                {activeBatch.financeSignoff.manifestSha256.slice(0, 12)}...)
               </p>
             ) : null}
             <button
