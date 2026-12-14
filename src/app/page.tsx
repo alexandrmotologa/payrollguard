@@ -4,7 +4,6 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
   Copy,
   FileCheck2,
@@ -249,7 +248,6 @@ export default function CommandCenterPage() {
                 className="no-wrap-control inline-flex items-center gap-1 rounded border border-[#1D4ED8] bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#1E40AF] hover:bg-[#DBEAFE]"
               >
                 <span>Next Blocker</span>
-                <ArrowRight className="h-3 w-3" aria-hidden="true" />
               </button>
             ) : null}
           </div>

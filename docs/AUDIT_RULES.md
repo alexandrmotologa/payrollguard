@@ -25,11 +25,13 @@ All calculations run in integer cents (`1 EUR = 100 cents`) to prevent floating-
 - **Trigger:** Employee has `terminationDate < periodStartDate` (or status `TERMINATED` prior to period start) and appears with `currentGrossCents > 0` or `currentNetCents > 0`.
 - **Severity:** `BLOCKER`
 
-## Rule 6: Missing Tax ID, Invalid IBAN, or Net > Gross (`BLOCKER_INVALID_TAX_OR_NET`)
+## Rule 6: Missing Tax ID, Invalid IBAN, Gross Mismatch, Duplicate ID, or Net > Gross (`BLOCKER_INVALID_TAX_OR_NET`)
 - **Trigger:**
   1. `taxId` is empty or shorter than 5 alphanumeric characters.
   2. `currentNetCents > currentGrossCents`, `currentNetCents < 0`, or `currentGrossCents < 0`.
-  3. Payable row has an empty IBAN or fails ISO 13616 IBAN format and mod-97 check-digit validation.
+  3. `currentGrossCents` differs from `basePaidCents + bonusCents + overtimeCents + commissionCents` by more than `prorataToleranceCents`.
+  4. Duplicate `employeeId` appears in the same current close batch.
+  5. Payable row has an empty IBAN or fails ISO 13616 IBAN format and mod-97 check-digit validation.
 - **Severity:** `BLOCKER`
 
 ## Rule 7: Commission Cap or Overtime Spike (`WARNING_OTE_CAP_OR_OVERTIME`)
