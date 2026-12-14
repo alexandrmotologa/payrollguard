@@ -538,9 +538,9 @@ export default function AuditWorkbenchPage() {
         </div>
       </div>
 
-      {/* Desktop Ledger Table + Mobile Card List */}
-      <section className="rounded-md border border-[#E2E8F0] bg-white">
-        <div className="hidden overflow-x-auto md:block">
+      {/* Desktop Ledger Table + Mobile/Tablet Card List */}
+      <section className="min-w-0 overflow-hidden rounded-md border border-[#E2E8F0] bg-white">
+        <div className="hidden w-full overflow-x-auto lg:block">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold text-[#475569]">
@@ -619,8 +619,8 @@ export default function AuditWorkbenchPage() {
           </table>
         </div>
 
-        {/* Mobile Cards */}
-        <div className="divide-y divide-[#E2E8F0] md:hidden">
+        {/* Mobile & Tablet Cards */}
+        <div className="divide-y divide-[#E2E8F0] lg:hidden">
           {filteredRows.map((row) => (
             <div key={row.employeeId} className="space-y-2 p-3.5 text-xs">
               <div className="flex items-start justify-between gap-2">
